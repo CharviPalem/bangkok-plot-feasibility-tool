@@ -2,7 +2,7 @@
 
 An interactive browser-based architectural feasibility prototype for irregular plots in **Bangkok's High-Density Residential Zone (Yor. 9 / ย.9)**, built around Thong Lo (Sukhumvit 55).
 
-- **Live Demo:** `[INSERT YOUR NETLIFY/VERCEL LIVE URL]`
+- **Live Demo:** https://bangkok-plot-feasibility-tool.netlify.app/
 - **Repository:** https://github.com/CharviPalem/bangkok-plot-feasibility-tool
 
 ## Key Features
