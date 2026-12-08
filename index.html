@@ -1,0 +1,231 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Bangkok Plot Feasibility (Yor. 9) - Pro Tool</title>
+    <script src="https://unpkg.com/maplibre-gl@4.1.2/dist/maplibre-gl.js"></script>
+    <link href="https://unpkg.com/maplibre-gl@4.1.2/dist/maplibre-gl.css" rel="stylesheet">
+    <script src="https://api.mapbox.com/mapbox-gl-js/plugins/mapbox-gl-draw/v1.4.3/mapbox-gl-draw.js"></script>
+    <link rel="stylesheet" href="https://api.mapbox.com/mapbox-gl-js/plugins/mapbox-gl-draw/v1.4.3/mapbox-gl-draw.css" type="text/css">
+    <script src="https://cdn.jsdelivr.net/npm/@turf/turf@6/turf.min.js"></script>
+    <style>
+        body { margin: 0; padding: 0; font-family: -apple-system, system-ui, sans-serif; background: #f0f2f5; color: #1a1a1a; }
+        #map { position: absolute; top: 0; bottom: 0; width: 100%; }
+        .panel {
+            position: absolute; top: 15px; left: 15px; z-index: 10;
+            background: rgba(255, 255, 255, 0.98); padding: 20px; border-radius: 12px;
+            box-shadow: 0 8px 32px rgba(0,0,0,0.15); width: 360px; max-height: 95vh; overflow-y: auto;
+            backdrop-filter: blur(8px);
+        }
+        .compliance-header {
+            padding: 12px; border-radius: 8px; text-align: center; font-weight: 800; margin-bottom: 15px;
+            text-transform: uppercase; letter-spacing: 1px; font-size: 16px; transition: 0.3s;
+        }
+        .status-pass { background: #2ecc71; color: white; }
+        .status-fail { background: #e74c3c; color: white; }
+        .section-label { display: block; font-size: 11px; font-weight: 700; color: #888; margin: 15px 0 8px; text-transform: uppercase; border-bottom: 1px solid #eee; padding-bottom: 4px; }
+        label { display: block; font-size: 12px; font-weight: 700; color: #444; margin-bottom: 6px; }
+        select, input { width: 100%; padding: 10px; border: 1px solid #ddd; border-radius: 6px; margin-bottom: 12px; font-size: 14px; background: white; }
+        .concept-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 15px; }
+        .concept-card { border: 2px solid #eee; border-radius: 8px; padding: 10px; cursor: pointer; transition: 0.2s; text-align: center; }
+        .concept-card.active { border-color: #3498db; background: #f0f7ff; }
+        .results-box { background: #f8f9fa; padding: 15px; border-radius: 10px; border: 1px solid #e9ecef; }
+        .stat-row { display: flex; justify-content: space-between; margin-bottom: 6px; font-size: 13px; }
+        .val { font-weight: 700; }
+        .limit-info { font-size: 11px; color: #3498db; font-weight: 600; margin-top: 5px; text-transform: uppercase; border-top: 1px solid #e9ecef; padding-top: 5px; }
+        .check-item { display: flex; align-items: start; font-size: 12px; margin-top: 10px; font-weight: 600; line-height: 1.4; }
+        .dot { height: 10px; width: 10px; border-radius: 50%; display: inline-block; margin-right: 8px; margin-top: 3px; flex-shrink: 0; }
+        .pass-dot { background-color: #2ecc71; } .fail-dot { background-color: #e74c3c; }
+        .pass-text { color: #27ae60; } .fail-text { color: #c0392b; }
+        .nav-buttons { position: absolute; bottom: 30px; right: 10px; z-index: 10; display: flex; flex-direction: column; gap: 8px; }
+        .nav-btn { background: white; border: none; padding: 10px; border-radius: 8px; box-shadow: 0 2px 8px rgba(0,0,0,0.2); cursor: pointer; font-weight: bold; font-size: 12px; }
+        .helper-box { background: #fffbe6; border: 1px solid #ffe58f; padding: 12px; border-radius: 8px; margin-top: 15px; font-size: 11px; line-height: 1.5; }
+        .note { font-size: 9px; color: #999; margin-top: 5px; font-style: italic; }
+    </style>
+</head>
+<body>
+    <div class="panel">
+        <div id="complianceHeader" class="compliance-header status-pass">COMPLIANT</div>
+        <h2>Yor. 9 Feasibility</h2>
+        <div class="section-label">Site Configuration</div>
+        <label>Road Width (Meters)</label>
+        <input type="number" id="roadWidth" value="10" step="0.5" oninput="updateAll()">
+        <label>Building Type</label>
+        <select id="bldgType" onchange="updateAll()">
+            <option value="lowrise">Low-Rise (< 23m)</option>
+            <option value="highrise">High-Rise / XL (> 10k m²)</option>
+        </select>
+        <div class="section-label">Massing Strategy</div>
+        <div class="concept-grid">
+            <div class="concept-card active" id="card-A" onclick="setConcept('A')"><b>Tower</b><span>35% Footprint</span></div>
+            <div class="concept-card" id="card-B" onclick="setConcept('B')"><b>Podium</b><span>95% Footprint</span></div>
+        </div>
+        <div class="section-label">Compliance Analysis</div>
+        <div class="results-box">
+            <div id="statsSummary">Draw a plot to begin</div>
+            <div id="checklists" style="margin-top:10px; border-top: 1px solid #ddd; padding-top: 10px;"></div>
+        </div>
+        <div class="helper-box">
+            <h4>Rules & Controls</h4>
+            <ul>
+                <li><b>FAR:</b> 7.0 | <b>OSR:</b> 4.5% of GFA.</li>
+                <li><b>Height:</b> 2 × (Road Width + Front Setback).</li>
+                <li><b>Setbacks:</b> Min of 3m/6m or road-dependent ratio.</li>
+            </ul>
+            <div class="note">* Massing strictly governed by legal setbacks and caps.</div>
+        </div>
+    </div>
+    <div class="nav-buttons">
+        <button class="nav-btn" onclick="rotateMap(-45)">Rotate L</button>
+        <button class="nav-btn" onclick="rotateMap(45)">Rotate R</button>
+        <button class="nav-btn" onclick="resetView()">Reset View</button>
+    </div>
+    <div id="map"></div>
+
+    <script>
+        let currentConcept = 'A';
+        const STYLES = { primary: 'https://tiles.openfreemap.org/styles/liberty' };
+        const map = new maplibregl.Map({
+            container: 'map', style: STYLES.primary, center: [100.582, 13.734], zoom: 16.5, pitch: 45, bearing: -15, antialias: true
+        });
+        map.addControl(new maplibregl.NavigationControl(), 'bottom-right');
+        const draw = new MapboxDraw({ displayControlsDefault: false, controls: { polygon: true, trash: true }, defaultMode: 'simple_select' });
+        map.addControl(draw);
+
+        const defaultPlot = {
+            'type': 'Feature', 'properties': {}, 'geometry': {
+                'type': 'Polygon', 'coordinates': [[[100.5812, 13.7345], [100.5818, 13.7346], [100.5822, 13.7341], [100.5820, 13.7336], [100.5810, 13.7337], [100.5812, 13.7345]]]
+            }
+        };
+
+        map.on('load', () => {
+            map.addSource('massing', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
+            map.addLayer({ 'id': 'massing-3d', 'type': 'fill-extrusion', 'source': 'massing', 'paint': { 'fill-extrusion-color': ['get', 'color'], 'fill-extrusion-height': ['get', 'height'], 'fill-extrusion-opacity': 0.9 } });
+            map.addSource('envelope', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
+            map.addLayer({ 'id': 'envelope-line', 'type': 'line', 'source': 'envelope', 'paint': { 'line-color': '#e74c3c', 'line-width': 2, 'line-dasharray': [2, 1] } });
+            draw.add(defaultPlot);
+            updateAll();
+        });
+
+        map.on('draw.update', updateAll);
+        map.on('draw.create', updateAll);
+        map.on('draw.delete', () => { document.getElementById('statsSummary').innerHTML = 'Draw a plot to begin'; });
+
+        function setConcept(c) {
+            currentConcept = c;
+            document.querySelectorAll('.concept-card').forEach(el => el.classList.remove('active'));
+            document.getElementById('card-' + c).classList.add('active');
+            updateAll();
+        }
+
+        function rotateMap(deg) { map.setBearing(map.getBearing() + deg); }
+        function resetView() { map.flyTo({ center: [100.582, 13.734], zoom: 16.5, pitch: 45, bearing: -15 }); }
+
+        function updateAll() {
+            const data = draw.getAll();
+            if (!data.features.length) return;
+            const plot = data.features[0];
+            const roadWidth = parseFloat(document.getElementById('roadWidth').value) || 0;
+            const isHighRise = document.getElementById('bldgType').value === 'highrise';
+
+            const plotArea = turf.area(plot);
+            const frontSetback = roadWidth < 6 ? 3 : 6;
+            const slopeH = 2 * (roadWidth + frontSetback);
+            const typeH = isHighRise ? 999 : 22.9;
+            const limitH = Math.min(slopeH, typeH);
+            
+            // Setback logic: responsive to road width tiers
+            let setbackDist = -3; // Default
+            if (isHighRise) {
+                setbackDist = -Math.max(6, roadWidth * 0.2); // More sensitive for visual shift
+            } else {
+                setbackDist = -Math.max(3, roadWidth * 0.1);
+            }
+
+            let envelope = null;
+            try {
+                envelope = turf.buffer(plot, setbackDist, { units: 'meters' });
+                if (envelope && envelope.geometry.type === 'MultiPolygon') {
+                    let maxA = 0, bestI = 0;
+                    envelope.geometry.coordinates.forEach((c, i) => { const a = turf.area(turf.polygon(c)); if (a > maxA) { maxA = a; bestI = i; } });
+                    envelope = turf.feature(turf.polygon(envelope.geometry.coordinates[bestI]));
+                }
+            } catch(e) { envelope = null; }
+
+            const buildableArea = (envelope && envelope.geometry) ? turf.area(envelope) : 0;
+            const guardValid = buildableArea > 1 && roadWidth > 0;
+
+            if (!guardValid) {
+                map.getSource('envelope').setData({ type: 'FeatureCollection', features: [] });
+                map.getSource('massing').setData({ type: 'FeatureCollection', features: [] });
+                renderStats(plotArea, 0, 0, 0, 0, limitH, slopeH, frontSetback, roadWidth, false, isHighRise, "");
+                return;
+            }
+
+            map.getSource('envelope').setData(envelope);
+            const footprintRatio = currentConcept === 'A' ? 0.35 : 0.95;
+            const footprintArea = buildableArea * footprintRatio;
+            
+            const maxF_FAR = Math.floor((plotArea * 7.0) / footprintArea);
+            const maxF_H = Math.floor(limitH / 3.5);
+            const floors = Math.max(1, Math.min(maxF_FAR, maxF_H, 50));
+            
+            // Determine Limiting Factor
+            let limitReason = "";
+            if (floors === 50) limitReason = "Tool Max Cap (50 Floors)";
+            else if (floors === maxF_FAR) limitReason = "Capped by FAR 7.0 Limit";
+            else if (limitH === typeH) limitReason = "Capped by Bldg Type Cap";
+            else limitReason = "Capped by 2:1 Road Slope";
+
+            const totalGFA = footprintArea * floors;
+            const designH = floors * 3.5;
+            const actualFAR = totalGFA / plotArea;
+
+            const massingPoly = turf.transformScale(envelope, Math.sqrt(footprintRatio));
+            map.getSource('massing').setData({ type: 'FeatureCollection', features: [{ type: 'Feature', properties: { height: designH, color: currentConcept === 'A' ? '#3498db' : '#2ecc71' }, geometry: massingPoly.geometry }] });
+
+            renderStats(plotArea, totalGFA, footprintArea, floors, designH, limitH, slopeH, frontSetback, roadWidth, true, isHighRise, limitReason);
+        }
+
+        function renderStats(plotArea, gfa, foot, floors, h, limitH, slopeH, frontSetback, roadW, buildable, isHighRise, limitReason) {
+            const far = plotArea > 0 ? gfa / plotArea : 0;
+            const osrReq = gfa * 0.045;
+            const osrProv = plotArea - foot;
+            
+            const checks = {
+                far: far <= 7.05,
+                osr: osrProv >= osrReq,
+                h: h <= limitH + 0.1,
+                access: isHighRise ? roadW >= 10 : true,
+                buildable: buildable
+            };
+
+            const allPass = Object.values(checks).every(v => v);
+            const header = document.getElementById('complianceHeader');
+            header.innerText = allPass ? 'COMPLIANT' : 'NON-COMPLIANT';
+            header.className = `compliance-header ${allPass ? 'status-pass' : 'status-fail'}`;
+
+            document.getElementById('statsSummary').innerHTML = `
+                <div class="stat-row"><span>Plot Area:</span><span class="val">${Math.round(plotArea).toLocaleString()} m²</span></div>
+                <div class="stat-row"><span>Footprint:</span><span class="val">${Math.round(foot).toLocaleString()} m²</span></div>
+                <div class="stat-row"><span>Total GFA:</span><span class="val">${Math.round(gfa).toLocaleString()} m²</span></div>
+                <div class="stat-row"><span>Floors:</span><span class="val">${floors}</span></div>
+                <div class="stat-row"><span>Height:</span><span class="val">${h.toFixed(1)} m</span></div>
+                <div class="stat-row"><span>Actual FAR:</span><span class="val ${checks.far ? 'pass-text' : 'fail-text'}">${far.toFixed(2)} / 7.0</span></div>
+                ${limitReason ? `<div class="limit-info">${limitReason}</div>` : ''}
+            `;
+
+            const item = (pass, label, sub) => `<div class="check-item"><span class="dot ${pass ? 'pass-dot' : 'fail-dot'}"></span><div style="flex-grow:1;"><div class="${pass ? 'pass-text' : 'fail-text'}">${label}</div><div style="font-size:10px; color:#666;">${sub}</div></div></div>`;
+
+            document.getElementById('checklists').innerHTML = `
+                ${item(checks.far, "FAR Limit (7.0)", `Math: ${Math.round(gfa)} GFA / ${Math.round(plotArea)} Plot`)}
+                ${item(checks.osr, "OSR (Min 4.5% of GFA)", `Req: ${Math.round(osrReq)}m² | Prov: ${Math.round(osrProv)}m²`)}
+                ${item(checks.h, "Height Limit", `Slope Rule: 2×(${roadW}+${frontSetback}) = ${slopeH.toFixed(1)}m`)}
+                ${item(checks.access, "High-rise Access", isHighRise ? (roadW >= 10 ? "Road ≥ 10m PASS" : "Road < 10m FAIL") : "Low-rise ok")}
+                ${item(checks.buildable, "Setback Check", buildable ? "Buildable Envelope Valid" : "Plot too small for setbacks")}
+            `;
+        }
+    </script>
+</body>
+</html>
